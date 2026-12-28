@@ -43,13 +43,29 @@ if [ -f "/var/lib/rancher/k3s/server/db/state.db" ]; then
     sqlite3 /var/lib/rancher/k3s/server/db/state.db ".backup '$CURRENT_BACKUP/k3s-db-state/state.db'"
 fi
 
-echo "2. Backup K3s server TLS, cred, dan token..."
-mkdir -p "$CURRENT_BACKUP/k3s-server-creds"
+echo "2. Backup K3s server TLS, cred, token, node password, & metadata..."
+mkdir -p "$CURRENT_BACKUP/k3s-server-creds" "$CURRENT_BACKUP/k3s-meta"
 for item in tls cred token; do
     if [ -e "/var/lib/rancher/k3s/server/$item" ]; then
         cp -a "/var/lib/rancher/k3s/server/$item" "$CURRENT_BACKUP/k3s-server-creds/"
     fi
 done
+if [ -f "/etc/rancher/node/password" ]; then
+    cp -a "/etc/rancher/node/password" "$CURRENT_BACKUP/k3s-meta/node-password"
+fi
+NODE_NAME=""
+if command -v k3s >/dev/null 2>&1; then
+    NODE_NAME=$(k3s kubectl get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    K3S_VERSION=$(k3s --version 2>/dev/null | head -n 1 | awk '{print $3}' || true)
+    if [ -n "$K3S_VERSION" ]; then
+        echo "$K3S_VERSION" > "$CURRENT_BACKUP/k3s-meta/k3s-version"
+    fi
+fi
+if [ -z "$NODE_NAME" ]; then
+    NODE_NAME=$(hostname | tr '[:upper:]' '[:lower:]')
+fi
+echo "$NODE_NAME" > "$CURRENT_BACKUP/k3s-meta/node-name"
+echo "   -> node-name: $NODE_NAME"
 
 # 2. Backup Persistent Volumes (Data Aplikasi: Forgejo, Traefik, Uptime Kuma, dll.)
 if [ -d "/var/lib/rancher/k3s/storage" ]; then

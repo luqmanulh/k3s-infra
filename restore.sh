@@ -30,11 +30,6 @@ if ! command -v sqlite3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; th
     fi
 fi
 
-if ! command -v k3s >/dev/null 2>&1; then
-    echo "0. K3s belum terpasang, menginstall K3s..."
-    curl -sfL https://get.k3s.io | sh -
-fi
-
 TEMP_DIR=$(mktemp -d)
 cleanup() {
     rm -rf "$TEMP_DIR"
@@ -45,6 +40,24 @@ echo "1. Mengekstrak file utama ke folder sementara ($TEMP_DIR)..."
 tar -xzf "$BACKUP_FILE" -C "$TEMP_DIR"
 EXTRACTED_DIR=$(ls -1 "$TEMP_DIR" | head -n 1)
 BACKUP_ROOT="$TEMP_DIR/$EXTRACTED_DIR"
+
+SAVED_NODE_NAME=""
+if [ -f "$BACKUP_ROOT/k3s-meta/node-name" ]; then
+    SAVED_NODE_NAME=$(tr -d '[:space:]' < "$BACKUP_ROOT/k3s-meta/node-name")
+fi
+SAVED_K3S_VERSION=""
+if [ -f "$BACKUP_ROOT/k3s-meta/k3s-version" ]; then
+    SAVED_K3S_VERSION=$(tr -d '[:space:]' < "$BACKUP_ROOT/k3s-meta/k3s-version")
+fi
+
+if ! command -v k3s >/dev/null 2>&1; then
+    echo "1b. K3s belum terpasang, menginstall K3s (${SAVED_K3S_VERSION:-latest}, skip-start, --disable=traefik)..."
+    if [ -n "$SAVED_K3S_VERSION" ]; then
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$SAVED_K3S_VERSION" INSTALL_K3S_SKIP_START=true INSTALL_K3S_EXEC="--disable=traefik" sh -
+    else
+        curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_EXEC="--disable=traefik" sh -
+    fi
+fi
 
 echo "2. Mematikan service K3s (mencegah data korup saat restore)..."
 if systemctl is-active --quiet k3s; then
@@ -60,8 +73,9 @@ else
     echo "Peringatan: K3s DB State tidak ditemukan di file backup."
 fi
 
-echo "4. Me-restore K3s server TLS, cred, dan token (jika tersedia)..."
+echo "4. Me-restore K3s server TLS, cred, token, node password, & node-name..."
 if [ -d "$BACKUP_ROOT/k3s-server-creds" ]; then
+    mkdir -p /var/lib/rancher/k3s/server
     for item in tls cred token; do
         if [ -e "$BACKUP_ROOT/k3s-server-creds/$item" ]; then
             rm -rf "/var/lib/rancher/k3s/server/$item"
@@ -70,7 +84,27 @@ if [ -d "$BACKUP_ROOT/k3s-server-creds" ]; then
     done
 fi
 
+if [ -f "$BACKUP_ROOT/k3s-meta/node-password" ]; then
+    mkdir -p /etc/rancher/node
+    cp -a "$BACKUP_ROOT/k3s-meta/node-password" /etc/rancher/node/password
+    chmod 600 /etc/rancher/node/password
+fi
+
+mkdir -p /etc/rancher/k3s/config.yaml.d
+{
+    echo "disable:"
+    echo "  - traefik"
+    if [ -n "$SAVED_NODE_NAME" ]; then
+        echo "node-name: \"$SAVED_NODE_NAME\""
+    fi
+} > /etc/rancher/k3s/config.yaml.d/10-restore.yaml
+chmod 600 /etc/rancher/k3s/config.yaml.d/10-restore.yaml
+if [ -n "$SAVED_NODE_NAME" ]; then
+    echo "   -> Mempertahankan node-name: $SAVED_NODE_NAME (untuk kecocokan local-path PV)"
+fi
+
 echo "5. Me-restore Application Data (Persistent Volumes)..."
+mkdir -p /var/lib/rancher/k3s/storage
 if [ -f "$BACKUP_ROOT/app-data.tar" ]; then
     rm -rf /var/lib/rancher/k3s/storage/*
     tar -xf "$BACKUP_ROOT/app-data.tar" -C /var/lib/rancher/k3s/
