@@ -30,7 +30,10 @@ if ! command -v sqlite3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; th
     fi
 fi
 
-TEMP_DIR=$(mktemp -d)
+# Gunakan /var/tmp (disk) alih-alih /tmp (tmpfs RAM di Ubuntu 24.10+/26.04) agar tidak kehabisan ruang saat ekstrak backup besar
+RESTORE_TMP_BASE="${RESTORE_TMP_BASE:-/var/tmp}"
+mkdir -p "$RESTORE_TMP_BASE"
+TEMP_DIR=$(mktemp -d "$RESTORE_TMP_BASE/k3s-restore.XXXXXX")
 cleanup() {
     rm -rf "$TEMP_DIR"
 }
