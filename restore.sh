@@ -101,7 +101,7 @@ mkdir -p /etc/rancher/k3s/config.yaml.d
         echo "node-name: \"$SAVED_NODE_NAME\""
     fi
 } > /etc/rancher/k3s/config.yaml.d/10-restore.yaml
-chmod 600 /etc/rancher/k3s/config.yaml.d/10-restore.yaml
+chmod 644 /etc/rancher/k3s/config.yaml.d/10-restore.yaml
 if [ -n "$SAVED_NODE_NAME" ]; then
     echo "   -> Mempertahankan node-name: $SAVED_NODE_NAME (untuk kecocokan local-path PV)"
 fi
@@ -175,3 +175,4 @@ fi
 
 echo "=== Restore Selesai! ==="
 echo "Mohon tunggu beberapa menit hingga Kubernetes selesai booting dan mengaktifkan kembali semua Pod."
+echo "Catatan: Jalankan 'export KUBECONFIG=~/.kube/config' sebelum memakai kubectl tanpa sudo."
