@@ -82,8 +82,14 @@ if [ -d "/var/lib/rancher/k3s/storage" ]; then
     done < <(find /var/lib/rancher/k3s/storage -type f -name "*.db" -print0)
 
     echo "4. Mengarsipkan Application Data (Persistent Volumes)..."
-    # Pakai .tar tanpa gzip agar tidak terjadi kompresi ganda pada langkah akhir
-    tar -cf "$CURRENT_BACKUP/app-data.tar" -C /var/lib/rancher/k3s/ storage/
+    # Pakai .tar tanpa gzip agar tidak terjadi kompresi ganda pada langkah akhir.
+    # Exit code 1 dari GNU tar berarti file aktif berubah saat dibaca (mis. Prometheus WAL) dan bukan error fatal.
+    tar_rc=0
+    tar --warning=no-file-changed -cf "$CURRENT_BACKUP/app-data.tar" -C /var/lib/rancher/k3s/ storage/ || tar_rc=$?
+    if [ "$tar_rc" -gt 1 ]; then
+        echo "Gagal mengarsipkan storage/ (tar exit code: $tar_rc)"
+        exit "$tar_rc"
+    fi
 fi
 
 # 3. Backup file konfigurasi & environment lokal
